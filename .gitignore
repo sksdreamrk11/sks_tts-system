@@ -54,3 +54,7 @@ Thumbs.db
 
 # Testing cache
 .pytest_cache/
+
+
+# Python test files
+/test_*.py
