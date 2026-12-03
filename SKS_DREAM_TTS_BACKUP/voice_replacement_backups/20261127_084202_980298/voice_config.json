@@ -1,0 +1,59 @@
+{
+  "narendra": {
+    "name": "Narendra",
+    "audio": "final_voices/narendra.wav",
+    "transcript": "जीवनामध्ये प्रत्येक मनुष्याने आपल्या कर्तव्यावर विश्वास ठेवावा. मन शांत ठेवून आणि सकारात्मक विचारांनी प्रत्येक संकटावर मात करता येते.",
+    "speed": 1.0,
+    "duration": 9.397,
+    "sample_rate": 24000,
+    "channels": 1,
+    "enabled_for_demo": true,
+    "quality_verified": false,
+    "status": "V9 demo candidate"
+  },
+  "nikita": {
+    "name": "Nikita",
+    "audio": "approved_new_voices/20261127_071951_897813/nikita.wav",
+    "transcript": "अशा प्रकारे श्रीकृष्ण हे अर्जुनाचे सारथी झाले व त्या महान धनुर्धाऱ्याचा रथ हाकू लागले. आता आपण त्या क्षणापर्यंत पोहोचलो आहोत, ज्यावेळी भगवद्‌गीतेचा शुभारंभ होतो.",
+    "speed": 1.0,
+    "duration": 7.976,
+    "sample_rate": 24000,
+    "channels": 1,
+    "enabled_for_demo": true,
+    "quality_verified": false,
+    "status": "New original reference - user listening test approved"
+  },
+  "male_voice": {
+    "name": "Male Voice",
+    "audio": "final_voices/male_voice.wav",
+    "transcript": "जीवनामध्ये प्रत्येक मनुष्याने आपल्या कर्तव्यावर विश्वास ठेवावा. मन शांत ठेवून आणि सकारात्मक विचारांनी प्रत्येक संकटावर मात करता येते.",
+    "speed": 1.0,
+    "duration": 7.986,
+    "sample_rate": 24000,
+    "channels": 1,
+    "enabled_for_demo": true,
+    "quality_verified": false,
+    "status": "V9 demo candidate"
+  },
+  "pooja": {
+    "name": "Pooja",
+    "audio": "approved_new_voices/20261127_071951_897813/pooja.wav",
+    "transcript": "अशा प्रकारे श्रीकृष्ण हे अर्जुनाचे सारथी झाले व त्या महान धनुर्धाऱ्याचा रथ हाकू लागले. आता आपण त्या क्षणापर्यंत पोहोचलो आहोत, ज्यावेळी भगवद्‌गीतेचा शुभारंभ होतो.",
+    "speed": 1.0,
+    "duration": 10.859,
+    "sample_rate": 24000,
+    "channels": 1,
+    "enabled_for_demo": true,
+    "quality_verified": false,
+    "status": "New original reference - user listening test approved"
+  },
+  "about_male": {
+    "name": "About Male",
+    "audio": "original_voices/about_male.wav",
+    "transcript": "कर्मण्येवाधिकारस्ते मा फलेषु कदाचन।\nमा कर्मफलहेतुर्भूर्मा ते सङ्गोऽस्त्वकर्मणि॥",
+    "speed": 1.0,
+    "enabled_for_demo": true,
+    "quality_verified": false,
+    "status": "Excluded from current demo"
+  }
+}

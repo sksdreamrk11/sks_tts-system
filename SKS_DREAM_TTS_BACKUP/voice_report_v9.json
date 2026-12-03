@@ -1,0 +1,36 @@
+{
+    "nikita": {
+        "audio": "/kaggle/working/sks_improved_references/nikita_v9.wav",
+        "transcript": "जीवनामध्ये प्रत्येक मनुष्याने आपल्या कर्तव्यावर विश्वास ठेवावा. मन शांत ठेवून आणि सकारात्मक विचारांनी प्रत्येक संकटावर मात करता येते.",
+        "original_duration": 5.696,
+        "new_duration": 7.976,
+        "tempo": 0.712,
+        "regenerated": false,
+        "quality_verified": false
+    },
+    "male_voice": {
+        "audio": "/kaggle/working/sks_improved_references/male_voice_v9.wav",
+        "transcript": "जीवनामध्ये प्रत्येक मनुष्याने आपल्या कर्तव्यावर विश्वास ठेवावा. मन शांत ठेवून आणि सकारात्मक विचारांनी प्रत्येक संकटावर मात करता येते.",
+        "original_duration": 5.739,
+        "new_duration": 7.986,
+        "tempo": 0.7174,
+        "regenerated": false,
+        "quality_verified": false
+    },
+    "narendra": {
+        "audio": "/kaggle/working/sks_improved_references/narendra_v9.wav",
+        "transcript": "जीवनामध्ये प्रत्येक मनुष्याने आपल्या कर्तव्यावर विश्वास ठेवावा. मन शांत ठेवून आणि सकारात्मक विचारांनी प्रत्येक संकटावर मात करता येते.",
+        "new_duration": 9.397,
+        "generation_seconds": 20.53,
+        "regenerated": true,
+        "quality_verified": false
+    },
+    "pooja": {
+        "audio": "/kaggle/working/sks_improved_references/pooja_v9.wav",
+        "transcript": "जीवनामध्ये प्रत्येक मनुष्याने आपल्या कर्तव्यावर विश्वास ठेवावा. मन शांत ठेवून आणि सकारात्मक विचारांनी प्रत्येक संकटावर मात करता येते.",
+        "new_duration": 10.859,
+        "generation_seconds": 25.08,
+        "regenerated": true,
+        "quality_verified": false
+    }
+}

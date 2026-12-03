@@ -1,0 +1,56 @@
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+venv/
+venv_new/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Generated audio and output
+
+
+# Downloaded AI models
+models/
+
+# Backup directories
+backup/
+backups/
+backup_*/
+
+
+# Backup files
+config_before_*.py
+*.bak
+
+# Compressed files
+*.zip
+*.ZIP
+*.rar
+*.7z
+*.tar
+*.gz
+
+# Logs and diagnostics
+*.log
+indicf5_diagnostic.txt
+
+# Personal reference audio
+
+
+# IDE and system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Testing cache
+.pytest_cache/

@@ -1,0 +1,1253 @@
+
+# import re
+# import secrets
+# import logging
+# import shutil
+
+# from contextlib import asynccontextmanager
+# from typing import Optional
+
+# from fastapi import (
+#     FastAPI,
+#     Header,
+#     HTTPException,
+#     Depends
+# )
+
+# from fastapi.responses import FileResponse
+
+# from pydantic import BaseModel, Field
+
+# from starlette.concurrency import run_in_threadpool
+
+# import uvicorn
+
+# import config
+
+# from engine import (
+#     DivineTTSEngine,
+#     EngineBusyError
+# )
+
+
+# # ==========================================
+# # LOGGING
+# # ==========================================
+
+# logging.basicConfig(
+#     level=logging.INFO,
+#     format=(
+#         "%(asctime)s | "
+#         "%(levelname)s | "
+#         "%(message)s"
+#     )
+# )
+
+# logger = logging.getLogger("SKS-TTS")
+
+
+# # ==========================================
+# # ENGINE INSTANCE
+# # ==========================================
+
+# engine = DivineTTSEngine()
+
+
+# # ==========================================
+# # APPLICATION STARTUP
+# # ==========================================
+
+# @asynccontextmanager
+# async def lifespan(app: FastAPI):
+
+#     logger.info("Starting SKS Dream TTS V12")
+
+#     if shutil.which("ffmpeg") is None:
+#         raise RuntimeError(
+#             "FFmpeg not found in system PATH"
+#         )
+
+#     await run_in_threadpool(
+#         engine.load_model
+#     )
+
+#     logger.info("TTS engine ready")
+#     logger.info("Device: %s", engine.device)
+#     logger.info("Voices: %s", len(engine.voices))
+#     logger.info("NFE: %s", config.NFE_STEPS)
+
+#     yield
+
+#     logger.info("SKS Dream TTS stopped")
+
+
+# # ==========================================
+# # API APPLICATION
+# # ==========================================
+
+# app = FastAPI(
+#     title="SKS Dream IndicF5 TTS",
+#     version="12.0",
+#     lifespan=lifespan,
+#     docs_url=None,
+#     redoc_url=None,
+#     openapi_url=None
+# )
+
+
+# # ==========================================
+# # API AUTHENTICATION
+# # ==========================================
+
+# def verify_api_token(
+#     authorization: Optional[str] = Header(
+#         default=None
+#     )
+# ):
+
+#     expected = f"Bearer {config.API_TOKEN}"
+
+#     if not authorization:
+#         raise HTTPException(
+#             status_code=401,
+#             detail="Authorization required",
+#             headers={
+#                 "WWW-Authenticate": "Bearer"
+#             }
+#         )
+
+#     if not secrets.compare_digest(
+#         authorization.encode("utf-8"),
+#         expected.encode("utf-8")
+#     ):
+
+#         raise HTTPException(
+#             status_code=401,
+#             detail="Invalid API token",
+#             headers={
+#                 "WWW-Authenticate": "Bearer"
+#             }
+#         )
+
+#     return True
+
+
+# # ==========================================
+# # REQUEST SCHEMA
+# # ==========================================
+
+# class TTSRequest(BaseModel):
+
+#     text: str = Field(
+#         ...,
+#         min_length=1,
+#         max_length=config.MAX_TEXT_LENGTH
+#     )
+
+#     voice: str = Field(
+#         default=config.DEFAULT_VOICE
+#     )
+
+
+# # ==========================================
+# # HEALTH ENDPOINT
+# # ==========================================
+
+# @app.get(
+#     "/health",
+#     dependencies=[
+#         Depends(verify_api_token)
+#     ]
+# )
+# def health():
+
+#     return engine.health()
+
+
+# # ==========================================
+# # VOICES ENDPOINT
+# # ==========================================
+
+# @app.get(
+#     "/voices",
+#     dependencies=[
+#         Depends(verify_api_token)
+#     ]
+# )
+# def voices():
+
+#     return {
+#         "success": True,
+#         "voices": engine.list_voices()
+#     }
+
+
+# # ==========================================
+# # GENERATE AUDIO ENDPOINT
+# # ==========================================
+
+# @app.post(
+#     "/generate",
+#     dependencies=[
+#         Depends(verify_api_token)
+#     ]
+# )
+# def generate(request: TTSRequest):
+
+#     text = engine.normalize_text(
+#         request.text
+#     )
+
+#     voice_id = request.voice
+
+#     if not text:
+
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Text cannot be empty"
+#         )
+
+#     if voice_id not in engine.voices:
+
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Invalid voice"
+#         )
+
+#     try:
+
+#         engine.split_text(text)
+
+#     except ValueError as error:
+
+#         raise HTTPException(
+#             status_code=400,
+#             detail=str(error)
+#         ) from error
+
+#     if engine.model is None:
+
+#         raise HTTPException(
+#             status_code=503,
+#             detail="TTS engine unavailable"
+#         )
+
+#     try:
+
+#         return engine.generate(
+#             text=text,
+#             voice_id=voice_id
+#         )
+
+#     except EngineBusyError:
+
+#         raise HTTPException(
+#             status_code=503,
+#             detail="TTS engine is busy",
+#             headers={
+#                 "Retry-After": "3"
+#             }
+#         )
+
+#     except Exception:
+
+#         logger.exception(
+#             "TTS generation failed"
+#         )
+
+#         raise HTTPException(
+#             status_code=500,
+#             detail="Audio generation failed"
+#         )
+
+
+# # ==========================================
+# # DOWNLOAD GENERATED AUDIO
+# # ==========================================
+
+# @app.get(
+#     "/audio/{filename}",
+#     dependencies=[
+#         Depends(verify_api_token)
+#     ]
+# )
+# def get_audio(filename: str):
+
+#     if not re.fullmatch(
+#         r"[a-f0-9]{64}\.mp3",
+#         filename
+#     ):
+
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Invalid audio filename"
+#         )
+
+#     audio_path = (
+#         config.CACHE_DIR / filename
+#     ).resolve()
+
+#     if (
+#         audio_path.parent
+#         != config.CACHE_DIR.resolve()
+#     ):
+
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Invalid audio path"
+#         )
+
+#     if (
+#         not audio_path.is_file()
+#         or audio_path.stat().st_size == 0
+#     ):
+
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Audio file not found"
+#         )
+
+#     return FileResponse(
+#         path=str(audio_path),
+#         media_type="audio/mpeg",
+#         headers={
+#             "Cache-Control": "private, no-store",
+#             "X-Content-Type-Options": "nosniff"
+#         }
+#     )
+
+
+# # ==========================================
+# # ENGINE METRICS
+# # ==========================================
+
+# @app.get(
+#     "/metrics",
+#     dependencies=[
+#         Depends(verify_api_token)
+#     ]
+# )
+# def metrics():
+
+#     return engine.get_metrics()
+
+
+# # ==========================================
+# # START LOCAL SERVER
+# # ==========================================
+
+# if __name__ == "__main__":
+
+#     uvicorn.run(
+#         app,
+#         host=config.API_HOST,
+#         port=config.API_PORT,
+#         workers=1,
+#         reload=False,
+#         log_level="info"
+#     )
+
+
+
+
+import re
+import secrets
+import logging
+import shutil
+import asyncio
+
+from fastapi import Request
+
+from contextlib import asynccontextmanager
+from typing import Optional
+
+from fastapi import (
+    FastAPI,
+    Header,
+    HTTPException,
+    Depends
+)
+
+from fastapi.responses import FileResponse
+
+from pydantic import BaseModel, Field
+
+from starlette.concurrency import run_in_threadpool
+
+import uvicorn
+
+import config
+
+from engine import (
+    DivineTTSEngine,
+    EngineBusyError
+)
+
+
+# ==========================================
+# LOGGING
+# ==========================================
+
+logging.basicConfig(
+    level=logging.INFO,
+    format=(
+        "%(asctime)s | "
+        "%(levelname)s | "
+        "%(message)s"
+    )
+)
+
+logger = logging.getLogger("SKS-TTS")
+
+
+# ==========================================
+# ENGINE INSTANCE
+# ==========================================
+
+engine = DivineTTSEngine()
+
+# ========================================
+# GENERATION REQUEST MANAGEMENT
+# ========================================
+
+MAX_PENDING_GENERATIONS = 10
+
+generation_queue_lock = asyncio.Lock()
+
+pending_generations = {}
+generation_waiters = {}
+
+running_generations = set()
+
+generation_queue = asyncio.Lock()
+
+# ==========================================
+# APPLICATION STARTUP
+# ==========================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    logger.info("Starting SKS Dream TTS V12")
+
+    if shutil.which("ffmpeg") is None:
+        raise RuntimeError(
+            "FFmpeg not found in system PATH"
+        )
+
+    await run_in_threadpool(
+        engine.load_model
+    )
+
+    logger.info("TTS engine ready")
+    logger.info("Device: %s", engine.device)
+    logger.info("Voices: %s", len(engine.voices))
+    logger.info("NFE: %s", config.NFE_STEPS)
+
+    yield
+
+    logger.info("SKS Dream TTS stopped")
+
+
+# ==========================================
+# API APPLICATION
+# ==========================================
+
+app = FastAPI(
+    title="SKS Dream IndicF5 TTS",
+    version="12.0",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None
+)
+
+
+# ==========================================
+# API AUTHENTICATION
+# ==========================================
+
+def verify_api_token(
+    authorization: Optional[str] = Header(
+        default=None
+    )
+):
+
+    expected = f"Bearer {config.API_TOKEN}"
+
+    if not authorization:
+        raise HTTPException(
+            status_code=401,
+            detail="Authorization required",
+            headers={
+                "WWW-Authenticate": "Bearer"
+            }
+        )
+
+    if not secrets.compare_digest(
+        authorization.encode("utf-8"),
+        expected.encode("utf-8")
+    ):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid API token",
+            headers={
+                "WWW-Authenticate": "Bearer"
+            }
+        )
+
+    return True
+
+
+# ==========================================
+# REQUEST SCHEMA
+# ==========================================
+
+class TTSRequest(BaseModel):
+
+    text: str = Field(
+        ...,
+        min_length=1,
+        max_length=config.MAX_TEXT_LENGTH
+    )
+
+    voice: str = Field(
+        default=config.DEFAULT_VOICE
+    )
+
+
+# ==========================================
+# HEALTH ENDPOINT
+# ==========================================
+
+@app.get(
+    "/health",
+    dependencies=[
+        Depends(verify_api_token)
+    ]
+)
+def health():
+
+    return engine.health()
+
+
+# ==========================================
+# VOICES ENDPOINT
+# ==========================================
+
+@app.get(
+    "/voices",
+    dependencies=[
+        Depends(verify_api_token)
+    ]
+)
+def voices():
+
+    return {
+        "success": True,
+        "voices": engine.list_voices()
+    }
+
+
+# ==========================================
+# MANAGED AUDIO GENERATION
+# ==========================================
+
+# async def managed_generation(
+#     cache_key,
+#     text,
+#     voice_id
+# ):
+
+#     try:
+
+#         async with generation_queue:
+
+#             logger.info(
+#                 "Generation processing | Voice: %s | Key: %s",
+#                 voice_id,
+#                 cache_key[:12]
+#             )
+
+#             result = await run_in_threadpool(
+#                 engine.generate,
+#                 text,
+#                 voice_id
+#             )
+
+#             return result
+
+#     finally:
+
+#         async with generation_queue_lock:
+
+#             pending_generations.pop(
+#                 cache_key,
+#                 None
+#             )
+
+
+
+async def managed_generation(
+    cache_key,
+    text,
+    voice_id
+):
+
+    current_task = asyncio.current_task()
+
+    try:
+
+        async with generation_queue:
+
+            async with generation_queue_lock:
+
+                running_generations.add(
+                    cache_key
+                )
+
+            logger.info(
+                "Generation processing | Voice: %s | Key: %s",
+                voice_id,
+                cache_key[:12]
+            )
+
+            result = await run_in_threadpool(
+                engine.generate,
+                text,
+                voice_id
+            )
+
+            return result
+
+    finally:
+
+        async with generation_queue_lock:
+
+            if (
+                pending_generations.get(cache_key)
+                is current_task
+            ):
+
+                pending_generations.pop(
+                    cache_key,
+                    None
+                )
+
+                generation_waiters.pop(
+                    cache_key,
+                    None
+                )
+
+                running_generations.discard(
+                    cache_key
+                )
+
+def observe_generation_result(task):
+
+    if task.cancelled():
+        return
+
+    error = task.exception()
+
+    if error is not None:
+
+        logger.error(
+            "Managed generation failed: %s",
+            error
+        )
+
+
+# async def get_managed_audio(
+#     text,
+#     voice_id,
+#     request
+# ):
+
+#     cache_key = engine.get_cache_key(
+#         text,
+#         voice_id
+#     )
+
+#     audio_path = (
+#         config.CACHE_DIR / f"{cache_key}.mp3"
+#     )
+
+#     # Existing cached audio returns immediately.
+
+#     if (
+#         audio_path.is_file()
+#         and audio_path.stat().st_size > 0
+#     ):
+
+#         return engine.cached_response(
+#             voice_id,
+#             audio_path
+#         )
+
+#     async with generation_queue_lock:
+
+#         task = pending_generations.get(
+#             cache_key
+#         )
+
+#         if task is None:
+
+#             if (
+#                 len(pending_generations)
+#                 >= MAX_PENDING_GENERATIONS
+#             ):
+
+#                 raise HTTPException(
+#                     status_code=503,
+#                     detail="TTS generation queue is full",
+#                     headers={
+#                         "Retry-After": "3"
+#                     }
+#                 )
+
+#             task = asyncio.create_task(
+#                 managed_generation(
+#                     cache_key,
+#                     text,
+#                     voice_id
+#                 )
+#             )
+
+#             task.add_done_callback(
+#                 observe_generation_result
+#             )
+
+#             pending_generations[cache_key] = task
+
+#             logger.info(
+#                 "Generation queued | Voice: %s | Pending: %s",
+#                 voice_id,
+#                 len(pending_generations)
+#             )
+
+#         else:
+
+#             logger.info(
+#                 "Reusing existing generation | Voice: %s | Key: %s",
+#                 voice_id,
+#                 cache_key[:12]
+#             )
+
+#     # Disconnecting a client must not cancel
+#     # a generation shared by other clients.
+
+#     while True:
+
+#         if await request.is_disconnected():
+
+#             logger.info(
+#                 "Client disconnected | Voice: %s",
+#                 voice_id
+#             )
+
+#             raise HTTPException(
+#                 status_code=499,
+#                 detail="Client disconnected"
+#             )
+
+#         try:
+
+#             return await asyncio.wait_for(
+#                 asyncio.shield(task),
+#                 timeout=2.0
+#             )
+
+#         except asyncio.TimeoutError:
+
+#             if task.done():
+#                 return task.result()
+
+#             continue
+
+
+
+
+async def get_managed_audio(
+    text,
+    voice_id,
+    request
+):
+
+    cache_key = engine.get_cache_key(
+        text,
+        voice_id
+    )
+
+    audio_path = (
+        config.CACHE_DIR / f"{cache_key}.mp3"
+    )
+
+    # Return cached audio immediately.
+
+    if (
+        audio_path.is_file()
+        and audio_path.stat().st_size > 0
+    ):
+
+        return engine.cached_response(
+            voice_id,
+            audio_path
+        )
+
+    async with generation_queue_lock:
+
+        task = pending_generations.get(
+            cache_key
+        )
+
+        if task is None:
+
+            if (
+                len(pending_generations)
+                >= MAX_PENDING_GENERATIONS
+            ):
+
+                raise HTTPException(
+                    status_code=503,
+                    detail="TTS generation queue is full",
+                    headers={
+                        "Retry-After": "3"
+                    }
+                )
+
+            task = asyncio.create_task(
+                managed_generation(
+                    cache_key,
+                    text,
+                    voice_id
+                )
+            )
+
+            task.add_done_callback(
+                observe_generation_result
+            )
+
+            pending_generations[cache_key] = task
+
+            generation_waiters[cache_key] = 0
+
+            logger.info(
+                "Generation queued | Voice: %s | Pending: %s",
+                voice_id,
+                len(pending_generations)
+            )
+
+        else:
+
+            logger.info(
+                "Reusing existing generation | Voice: %s | Key: %s",
+                voice_id,
+                cache_key[:12]
+            )
+
+        generation_waiters[cache_key] = (
+            generation_waiters.get(
+                cache_key,
+                0
+            ) + 1
+        )
+
+    try:
+
+        while True:
+
+            if await request.is_disconnected():
+
+                logger.info(
+                    "Client disconnected | Voice: %s",
+                    voice_id
+                )
+
+                raise HTTPException(
+                    status_code=499,
+                    detail="Client disconnected"
+                )
+
+            try:
+
+                return await asyncio.wait_for(
+                    asyncio.shield(task),
+                    timeout=2.0
+                )
+
+            except asyncio.TimeoutError:
+
+                if task.done():
+
+                    return task.result()
+
+                continue
+
+    finally:
+
+        async with generation_queue_lock:
+
+            if (
+                pending_generations.get(cache_key)
+                is task
+            ):
+
+                remaining_waiters = max(
+                    0,
+                    generation_waiters.get(
+                        cache_key,
+                        1
+                    ) - 1
+                )
+
+                generation_waiters[cache_key] = (
+                    remaining_waiters
+                )
+
+                # Cancel only queued generations
+                # that no client needs anymore.
+
+                if (
+                    remaining_waiters == 0
+                    and cache_key not in running_generations
+                    and not task.done()
+                ):
+
+                    pending_generations.pop(
+                        cache_key,
+                        None
+                    )
+
+                    generation_waiters.pop(
+                        cache_key,
+                        None
+                    )
+
+                    task.cancel()
+
+                    logger.info(
+                        "Pending generation cancelled | Voice: %s | Key: %s",
+                        voice_id,
+                        cache_key[:12]
+                    )
+
+                elif (
+                    remaining_waiters == 0
+                    and cache_key in running_generations
+                ):
+
+                    logger.info(
+                        "Running generation retained for cache | Voice: %s",
+                        voice_id
+                    )
+
+# ==========================================
+# GENERATE AUDIO ENDPOINT
+# ==========================================
+
+# @app.post(
+#     "/generate",
+#     dependencies=[
+#         Depends(verify_api_token)
+#     ]
+# )
+
+
+# ==========================================
+# GENERATE AUDIO ENDPOINT
+# ==========================================
+
+@app.post(
+    "/generate",
+    dependencies=[
+        Depends(verify_api_token)
+    ]
+)
+
+async def generate(
+    request: TTSRequest,
+    http_request: Request
+):
+
+    text = engine.normalize_text(
+        request.text
+    )
+
+    voice_id = request.voice
+
+    if not text:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Text cannot be empty"
+        )
+
+    if voice_id not in engine.voices:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid voice"
+        )
+
+    try:
+
+        engine.split_text(text)
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    if engine.model is None:
+
+        raise HTTPException(
+            status_code=503,
+            detail="TTS engine unavailable"
+        )
+
+    try:
+
+        return await get_managed_audio(
+            text=text,
+            voice_id=voice_id,
+            request=http_request
+        )
+
+    except HTTPException:
+
+        raise
+
+    except EngineBusyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="TTS engine is busy",
+            headers={
+                "Retry-After": "3"
+            }
+        )
+
+    except Exception:
+
+        logger.exception(
+            "TTS generation failed"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Audio generation failed"
+        )
+
+
+def generate(request: TTSRequest):
+
+    text = engine.normalize_text(
+        request.text
+    )
+
+    voice_id = request.voice
+
+    if not text:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Text cannot be empty"
+        )
+
+    if voice_id not in engine.voices:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid voice"
+        )
+
+    try:
+
+        engine.split_text(text)
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    if engine.model is None:
+
+        raise HTTPException(
+            status_code=503,
+            detail="TTS engine unavailable"
+        )
+
+    try:
+
+        return engine.generate(
+            text=text,
+            voice_id=voice_id
+        )
+
+    except EngineBusyError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="TTS engine is busy",
+            headers={
+                "Retry-After": "3"
+            }
+        )
+
+    except Exception:
+
+        logger.exception(
+            "TTS generation failed"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Audio generation failed"
+        )
+
+
+# ==========================================
+# DOWNLOAD GENERATED AUDIO
+# ==========================================
+
+@app.get(
+    "/audio/{filename}",
+    dependencies=[
+        Depends(verify_api_token)
+    ]
+)
+def get_audio(filename: str):
+
+    if not re.fullmatch(
+        r"[a-f0-9]{64}\.mp3",
+        filename
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid audio filename"
+        )
+
+    audio_path = (
+        config.CACHE_DIR / filename
+    ).resolve()
+
+    if (
+        audio_path.parent
+        != config.CACHE_DIR.resolve()
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid audio path"
+        )
+
+    if (
+        not audio_path.is_file()
+        or audio_path.stat().st_size == 0
+    ):
+
+        raise HTTPException(
+            status_code=404,
+            detail="Audio file not found"
+        )
+
+    return FileResponse(
+        path=str(audio_path),
+        media_type="audio/mpeg",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff"
+        }
+    )
+
+
+# ==========================================
+# ENGINE METRICS
+# ==========================================
+
+@app.get(
+    "/metrics",
+    dependencies=[
+        Depends(verify_api_token)
+    ]
+)
+
+# def metrics():
+
+#     return engine.get_metrics()
+
+
+# async def metrics():
+
+#     return {
+#         **engine.get_metrics(),
+
+#         "pending_generations": len(
+#             pending_generations
+#         ),
+
+#         "max_pending_generations":
+#             MAX_PENDING_GENERATIONS,
+
+#         "queue_enabled": True,
+
+#         "duplicate_request_reuse": True
+#     }
+
+
+
+async def metrics():
+
+    return {
+
+        **engine.get_metrics(),
+
+        "pending_generations": len(
+            pending_generations
+        ),
+
+        "running_generations": len(
+            running_generations
+        ),
+
+        "queued_generations": max(
+            0,
+            len(pending_generations)
+            - len(running_generations)
+        ),
+
+        "waiting_clients": sum(
+            generation_waiters.values()
+        ),
+
+        "max_pending_generations":
+            MAX_PENDING_GENERATIONS,
+
+        "queue_enabled": True,
+
+        "duplicate_request_reuse": True,
+
+        "pending_cancellation_enabled": True
+    }
+
+# ==========================================
+# START LOCAL SERVER
+# ==========================================
+
+if __name__ == "__main__":
+
+    uvicorn.run(
+        app,
+        host=config.API_HOST,
+        port=config.API_PORT,
+        workers=1,
+        reload=False,
+        log_level="info"
+    )

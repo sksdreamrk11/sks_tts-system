@@ -1,0 +1,9 @@
+   "about_male": {
+        "name": "About Male",
+        "audio": "original_voices/about_male.wav",
+        "transcript": "कर्मण्येवाधिकारस्ते मा फलेषु कदाचन।\nमा कर्मफलहेतुर्भूर्मा ते सङ्गोऽस्त्वकर्मणि॥",
+        "speed": 1.0,
+        "enabled_for_demo": true,
+        "quality_verified": false,
+        "status": "Excluded from current demo"
+    }

@@ -1,0 +1,9 @@
+{
+    "model_id": "ai4bharat/IndicF5",
+    "revision": "fb652a96e508091045890dae5bb99fe511facbcf",
+    "sample_rate": 24000,
+    "trust_remote_code": true,
+    "device": "cuda",
+    "voice_version": "V9",
+    "backup_created": "2026-11-26T05:12:12.361327"
+}

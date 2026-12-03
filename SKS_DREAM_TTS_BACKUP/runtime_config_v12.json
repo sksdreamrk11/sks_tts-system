@@ -1,0 +1,26 @@
+{
+    "version": "V12",
+    "model": "ai4bharat/IndicF5",
+    "model_revision": "fb652a96e508091045890dae5bb99fe511facbcf",
+    "nfe_steps": 12,
+    "max_chunk_bytes": 600,
+    "chunk_strategy": "sentence_aware",
+    "sample_rate": 24000,
+    "internal_pause_ms": 150,
+    "cache_version": "indicf5-v12-sentence-600-nfe12-api-1",
+    "active_voices": [
+        "narendra",
+        "nikita",
+        "male_voice",
+        "pooja",
+        "about_male"
+    ],
+    "voice_hashes": {
+        "narendra": "b27f4dc25709ac2d046b2ac6c12a35422e432dad5014babd40e0c95553428aea",
+        "nikita": "60461d02777ca196c6487ed0a0e758057c2688d7ad5f5aa0e0a791ffeda24807",
+        "male_voice": "82fbf76ebb2f2a521bfc16d1567d74a54dc5530770d388d5f9356b02bade691f",
+        "pooja": "13500a8bca32cf76a0f8eae55842941d49ae64ce5daa81778723994bf5f1f528",
+        "about_male": "ca0231a9fe7c1a8684b1a17b6a0a2593911ed31fb842655fe53712554e2be96e"
+    },
+    "updated_at": "2026-11-27T08:43:24.522218"
+}
