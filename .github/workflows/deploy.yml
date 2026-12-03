@@ -1,0 +1,58 @@
+name: Deploy tts to SKS UAT
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Apply to UAT (false validates and dry-runs only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: sks-uat-tts
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Validate and package TTS
+        run: |
+          mkdir -p "$RUNNER_TEMP/upload"
+          git ls-files -z -- '*.py' 'requirements*.txt' 'requirement.txt' |
+            rsync -rt --from0 --files-from=- --exclude='.*' --exclude='/models/' --exclude='/voices/' --exclude='/SKS_DREAM_TTS_BACKUP/' --exclude='/venv/' --exclude='/output/' --exclude='/audio_cache/' ./ "$RUNNER_TEMP/upload/"
+          test -s "$RUNNER_TEMP/upload/main.py"
+          test -s "$RUNNER_TEMP/upload/requirements-cpu-lock.txt"
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python -m compileall -q "$RUNNER_TEMP/upload"
+      - name: Deliver to the restricted UAT deployment endpoint
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST_KEYS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          APPLY: ${{ github.event_name == 'push' || inputs.deploy }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$HOST_KEYS"
+          sshdir="$(mktemp -d)"
+          trap 'rm -f "$sshdir/key" "$sshdir/known_hosts"; rmdir "$sshdir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$sshdir/key"
+          printf '%s\n' "$HOST_KEYS" > "$sshdir/known_hosts"
+          unset DEPLOY_KEY HOST_KEYS
+          export RSYNC_RSH="ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$sshdir/known_hosts -i $sshdir/key"
+          host=teammate@201.18.198.253
+          $RSYNC_RSH "$host" ci-check
+          if [[ "$APPLY" != true ]]; then
+            rsync -e "$RSYNC_RSH" -rtzn --delete-delay "$RUNNER_TEMP/upload/" "$host::upload/"
+            exit 0
+          fi
+          rsync -e "$RSYNC_RSH" -rtz --delay-updates --delete-delay "$RUNNER_TEMP/upload/" "$host::upload/"
+          $RSYNC_RSH "$host" ci-deploy
