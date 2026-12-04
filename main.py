@@ -418,6 +418,7 @@ pending_generations = {}
 generation_waiters = {}
 
 running_generations = set()
+async_generation_keys = set()
 
 generation_queue = asyncio.Lock()
 
@@ -641,6 +642,10 @@ async def managed_generation(
                 )
 
                 running_generations.discard(
+                    cache_key
+                )
+
+                async_generation_keys.discard(
                     cache_key
                 )
 
@@ -910,9 +915,10 @@ async def get_managed_audio(
                 # that no client needs anymore.
 
                 if (
-                    remaining_waiters == 0
-                    and cache_key not in running_generations
-                    and not task.done()
+                      remaining_waiters == 0
+                      and cache_key not in running_generations
+                      and cache_key not in async_generation_keys
+                      and not task.done()
                 ):
 
                     pending_generations.pop(
@@ -1109,6 +1115,175 @@ def generate(request: TTSRequest):
         raise HTTPException(
             status_code=500,
             detail="Audio generation failed"
+        )
+
+
+
+
+
+# ==========================================
+# ASYNCHRONOUS AUDIO GENERATION
+# ==========================================
+
+@app.post(
+    "/generate-async",
+    dependencies=[Depends(verify_api_token)],
+    status_code=202
+)
+async def generate_async(request: TTSRequest):
+
+    text = engine.normalize_text(request.text)
+    voice_id = request.voice
+
+    if not text:
+        raise HTTPException(
+            status_code=400,
+            detail="Text cannot be empty"
+        )
+
+    if voice_id not in engine.voices:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid voice"
+        )
+
+    try:
+        engine.split_text(text)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    if engine.model is None:
+        raise HTTPException(
+            status_code=503,
+            detail="TTS engine unavailable"
+        )
+
+    cache_key = engine.get_cache_key(
+        text,
+        voice_id
+    )
+
+    audio_path = (
+        config.CACHE_DIR / f"{cache_key}.mp3"
+    )
+
+    async with generation_queue_lock:
+
+        if (
+            audio_path.is_file()
+            and audio_path.stat().st_size > 0
+        ):
+            result = engine.cached_response(
+                voice_id,
+                audio_path
+            )
+
+            return {
+                **result,
+                "status": "completed",
+                "job_id": cache_key
+            }
+
+        task = pending_generations.get(cache_key)
+
+        if task is None:
+
+            if (
+                len(pending_generations)
+                >= MAX_PENDING_GENERATIONS
+            ):
+                raise HTTPException(
+                    status_code=503,
+                    detail="TTS generation queue is full",
+                    headers={"Retry-After": "3"}
+                )
+
+            task = asyncio.create_task(
+                managed_generation(
+                    cache_key,
+                    text,
+                    voice_id
+                )
+            )
+
+            task.add_done_callback(
+                observe_generation_result
+            )
+
+            pending_generations[cache_key] = task
+            generation_waiters[cache_key] = 0
+
+        async_generation_keys.add(cache_key)
+
+        return {
+            "success": True,
+            "status": (
+                "processing"
+                if cache_key in running_generations
+                else "queued"
+            ),
+            "job_id": cache_key,
+            "cached": False
+        }
+
+
+# ==========================================
+# ASYNCHRONOUS JOB STATUS
+# ==========================================
+
+@app.get(
+    "/jobs/{job_id}",
+    dependencies=[Depends(verify_api_token)]
+)
+async def get_job_status(job_id: str):
+
+    if not re.fullmatch(
+        r"[a-f0-9]{64}",
+        job_id
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid job ID"
+        )
+
+    audio_path = (
+        config.CACHE_DIR / f"{job_id}.mp3"
+    )
+
+    async with generation_queue_lock:
+
+        if (
+            audio_path.is_file()
+            and audio_path.stat().st_size > 0
+        ):
+            return {
+                "success": True,
+                "status": "completed",
+                "job_id": job_id,
+                "audio_file": audio_path.name
+            }
+
+        if job_id in running_generations:
+            return {
+                "success": True,
+                "status": "processing",
+                "job_id": job_id
+            }
+
+        if job_id in pending_generations:
+            return {
+                "success": True,
+                "status": "queued",
+                "job_id": job_id
+            }
+
+        raise HTTPException(
+            status_code=404,
+            detail="Job unavailable or generation failed"
         )
 
 
