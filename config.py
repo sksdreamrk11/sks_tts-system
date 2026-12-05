@@ -34,9 +34,13 @@ MODEL_REVISION = (
 
 API_VERSION = "V12"
 
-CACHE_VERSION = (
-    "indicf5-v12-sentence-600-nfe12-api-1"
-)
+# CACHE_VERSION = (
+#     "indicf5-v12-sentence-600-nfe12-api-1"
+# )
+
+# CACHE_VERSION = (
+#     f"indicf5-v12-sentence-600-nfe{NFE_STEPS}-api-1"
+# )
 
 # ==========================================
 # DEVICE CONFIGURATION
@@ -62,7 +66,19 @@ if CPU_THREADS < 1:
 
 SAMPLE_RATE = 24000
 
-NFE_STEPS = 12
+# NFE_STEPS = 12
+
+NFE_STEPS = int(
+    os.getenv("TTS_NFE_STEPS", "12")
+)
+
+if NFE_STEPS not in {6, 8, 10, 12}:
+    raise ValueError("Invalid TTS_NFE_STEPS")
+
+
+CACHE_VERSION = (
+    f"indicf5-v12-sentence-600-nfe{NFE_STEPS}-api-1"
+)
 
 MAX_CHUNK_BYTES = 600
 

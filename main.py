@@ -421,11 +421,25 @@ engine = DivineTTSEngine()
 # ========================================
 
 MAX_PENDING_GENERATIONS = 10
+MAX_BACKGROUND_GENERATIONS = 2
+
+PRIORITY_ACTIVE = 0
+PRIORITY_SELECTED = 1
+PRIORITY_PREFETCH = 2
+PRIORITY_BACKGROUND = 3
 
 generation_queue_lock = asyncio.Lock()
 
+generation_condition = asyncio.Condition(
+    generation_queue_lock
+)
+
+
+# generation_queue_lock = asyncio.Lock()
+
 pending_generations = {}
 generation_waiters = {}
+generation_priorities = {}
 
 running_generations = set()
 async_generation_keys = set()
@@ -527,6 +541,12 @@ class TTSRequest(BaseModel):
         default=config.DEFAULT_VOICE
     )
 
+    priority: int = Field(
+        default=PRIORITY_ACTIVE,
+        ge=PRIORITY_ACTIVE,
+        le=PRIORITY_BACKGROUND
+    )
+
 
 # ==========================================
 # HEALTH ENDPOINT
@@ -600,55 +620,136 @@ def voices():
 
 
 
+# async def managed_generation(
+#     cache_key,
+#     text,
+#     voice_id
+# ):
+
+#     current_task = asyncio.current_task()
+
+#     try:
+
+#         async with generation_queue:
+
+#             async with generation_queue_lock:
+
+#                 running_generations.add(
+#                     cache_key
+#                 )
+
+#             logger.info(
+#                 "Generation processing | Voice: %s | Key: %s",
+#                 voice_id,
+#                 cache_key[:12]
+#             )
+
+#             result = await run_in_threadpool(
+#                 engine.generate,
+#                 text,
+#                 voice_id
+#             )
+
+#             return result
+
+#     finally:
+
+#         async with generation_queue_lock:
+
+#             if (
+#                 pending_generations.get(cache_key)
+#                 is current_task
+#             ):
+
+#                 pending_generations.pop(
+#                     cache_key,
+#                     None
+#                 )
+
+#                 generation_waiters.pop(
+#                     cache_key,
+#                     None
+#                 )
+
+#                 running_generations.discard(
+#                     cache_key
+#                 )
+
+#                 async_generation_keys.discard(
+#                     cache_key
+#                 )
+
+
+
 async def managed_generation(
     cache_key,
     text,
     voice_id
 ):
-
     current_task = asyncio.current_task()
 
+    def can_start():
+        if running_generations:
+            return False
+
+        if pending_generations.get(cache_key) is not current_task:
+            return False
+
+        next_key = min(
+            pending_generations,
+            key=lambda key: generation_priorities.get(
+                key,
+                PRIORITY_ACTIVE
+            ),
+            default=None
+        )
+
+        return next_key == cache_key
+
     try:
+        async with generation_condition:
 
-        async with generation_queue:
-
-            async with generation_queue_lock:
-
-                running_generations.add(
-                    cache_key
-                )
-
-            logger.info(
-                "Generation processing | Voice: %s | Key: %s",
-                voice_id,
-                cache_key[:12]
+            await generation_condition.wait_for(
+                can_start
             )
 
-            result = await run_in_threadpool(
-                engine.generate,
-                text,
-                voice_id
+            running_generations.add(cache_key)
+
+            priority = generation_priorities.get(
+                cache_key,
+                PRIORITY_ACTIVE
             )
 
-            return result
+        logger.info(
+            "Generation processing | Voice: %s | Priority: %s | Key: %s",
+            voice_id,
+            priority,
+            cache_key[:12]
+        )
+
+        return await run_in_threadpool(
+            engine.generate,
+            text,
+            voice_id
+        )
 
     finally:
-
-        async with generation_queue_lock:
+        async with generation_condition:
 
             if (
                 pending_generations.get(cache_key)
                 is current_task
             ):
-
                 pending_generations.pop(
-                    cache_key,
-                    None
+                    cache_key, None
                 )
 
                 generation_waiters.pop(
-                    cache_key,
-                    None
+                    cache_key, None
+                )
+
+                generation_priorities.pop(
+                    cache_key, None
                 )
 
                 running_generations.discard(
@@ -658,6 +759,11 @@ async def managed_generation(
                 async_generation_keys.discard(
                     cache_key
                 )
+
+            generation_condition.notify_all()
+
+
+
 
 def observe_generation_result(task):
 
@@ -845,6 +951,7 @@ async def get_managed_audio(
             )
 
             pending_generations[cache_key] = task
+            generation_priorities[cache_key] = PRIORITY_ACTIVE
 
             generation_waiters[cache_key] = 0
 
@@ -861,6 +968,10 @@ async def get_managed_audio(
                 voice_id,
                 cache_key[:12]
             )
+
+        generation_priorities[cache_key] = PRIORITY_ACTIVE
+
+        generation_condition.notify_all()
 
         generation_waiters[cache_key] = (
             generation_waiters.get(
@@ -941,7 +1052,11 @@ async def get_managed_audio(
                         None
                     )
 
+                    generation_priorities.pop(
+                        cache_key, None
+                    )
                     task.cancel()
+                    generation_condition.notify_all()
 
                     logger.info(
                         "Pending generation cancelled | Voice: %s | Key: %s",
@@ -1198,9 +1313,81 @@ async def generate_async(request: TTSRequest):
                 "job_id": cache_key
             }
 
+        # task = pending_generations.get(cache_key)
+
+        # if task is None:
+
+        #     if (
+        #         len(pending_generations)
+        #         >= MAX_PENDING_GENERATIONS
+        #     ):
+        #         raise HTTPException(
+        #             status_code=503,
+        #             detail="TTS generation queue is full",
+        #             headers={"Retry-After": "3"}
+        #         )
+
+        #     task = asyncio.create_task(
+        #         managed_generation(
+        #             cache_key,
+        #             text,
+        #             voice_id
+        #         )
+        #     )
+
+        #     task.add_done_callback(
+        #         observe_generation_result
+        #     )
+
+        #     pending_generations[cache_key] = task
+        #     generation_waiters[cache_key] = 0
+
+        # async_generation_keys.add(cache_key)
+
+        # return {
+        #     "success": True,
+        #     "status": (
+        #         "processing"
+        #         if cache_key in running_generations
+        #         else "queued"
+        #     ),
+        #     "job_id": cache_key,
+        #     "cached": False
+        # }
+
+
         task = pending_generations.get(cache_key)
+        priority = request.priority
 
         if task is None:
+
+            background_count = sum(
+                1
+                for key in pending_generations
+                if generation_priorities.get(key)
+                == PRIORITY_BACKGROUND
+            )
+
+            if (
+                priority == PRIORITY_BACKGROUND
+                and background_count >= MAX_BACKGROUND_GENERATIONS
+            ):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Background generation limit reached",
+                    headers={"Retry-After": "10"}
+                )
+
+            if (
+                priority != PRIORITY_ACTIVE
+                and len(pending_generations)
+                >= MAX_PENDING_GENERATIONS - 2
+            ):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Reserved capacity for active requests",
+                    headers={"Retry-After": "5"}
+                )
 
             if (
                 len(pending_generations)
@@ -1226,8 +1413,34 @@ async def generate_async(request: TTSRequest):
 
             pending_generations[cache_key] = task
             generation_waiters[cache_key] = 0
+            generation_priorities[cache_key] = priority
+
+        else:
+
+            old_priority = generation_priorities.get(
+                cache_key,
+                PRIORITY_ACTIVE
+            )
+
+            new_priority = min(
+                old_priority,
+                priority
+            )
+
+            generation_priorities[cache_key] = new_priority
+
+            if new_priority < old_priority:
+                logger.info(
+                    "Priority upgraded | Voice: %s | %s -> %s | Key: %s",
+                    voice_id,
+                    old_priority,
+                    new_priority,
+                    cache_key[:12]
+                )
 
         async_generation_keys.add(cache_key)
+
+        generation_condition.notify_all()
 
         return {
             "success": True,
@@ -1237,7 +1450,8 @@ async def generate_async(request: TTSRequest):
                 else "queued"
             ),
             "job_id": cache_key,
-            "cached": False
+            "cached": False,
+            "priority": generation_priorities[cache_key]
         }
 
 
@@ -1416,6 +1630,21 @@ async def metrics():
             MAX_PENDING_GENERATIONS,
 
         "queue_enabled": True,
+
+                "priority_queue_enabled": True,
+
+        "max_background_generations":
+            MAX_BACKGROUND_GENERATIONS,
+
+        "priority_counts": {
+            str(priority): sum(
+                1
+                for key in pending_generations
+                if generation_priorities.get(key)
+                == priority
+            )
+            for priority in range(4)
+        },
 
         "duplicate_request_reuse": True,
 
