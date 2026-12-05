@@ -356,6 +356,14 @@ import logging
 import shutil
 import asyncio
 
+import os
+import platform
+from pathlib import Path
+
+import psutil
+
+
+
 from fastapi import Request
 
 from contextlib import asynccontextmanager
@@ -382,6 +390,8 @@ from engine import (
     DivineTTSEngine,
     EngineBusyError
 )
+
+import torch
 
 
 # ==========================================
@@ -1411,6 +1421,107 @@ async def metrics():
 
         "pending_cancellation_enabled": True
     }
+
+
+
+# ==========================================
+# READ-ONLY RESOURCE DIAGNOSTICS
+# ==========================================
+
+@app.get(
+    "/resources",
+    dependencies=[Depends(verify_api_token)]
+)
+def resources():
+
+    def read_system_file(path):
+        try:
+            return Path(path).read_text(
+                encoding="utf-8"
+            ).strip()
+        except (OSError, UnicodeError):
+            return None
+
+    cpu_model = platform.processor() or None
+
+    cpu_info = read_system_file("/proc/cpuinfo")
+
+    if cpu_info:
+        for line in cpu_info.splitlines():
+            if line.startswith("model name"):
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+
+    process = psutil.Process()
+
+    try:
+        affinity = process.cpu_affinity()
+        affinity_count = len(affinity)
+    except (AttributeError, OSError, psutil.Error):
+        affinity_count = None
+
+    ram = psutil.virtual_memory()
+
+    return {
+        "success": True,
+        "device": engine.device,
+        "cpu_model": cpu_model,
+        "logical_cpu_count": os.cpu_count(),
+        "physical_cpu_count": psutil.cpu_count(
+            logical=False
+        ),
+        "cpu_affinity_count": affinity_count,
+
+        "configured_cpu_threads": config.CPU_THREADS,
+        "torch_threads": torch.get_num_threads(),
+        "torch_interop_threads":
+            torch.get_num_interop_threads(),
+
+        "omp_threads": os.getenv("OMP_NUM_THREADS"),
+        "mkl_threads": os.getenv("MKL_NUM_THREADS"),
+
+        "cpu_quota_v2": read_system_file(
+            "/sys/fs/cgroup/cpu.max"
+        ),
+
+        "cpu_quota_v1": read_system_file(
+            "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"
+        ),
+
+        "cpu_period_v1": read_system_file(
+            "/sys/fs/cgroup/cpu/cpu.cfs_period_us"
+        ),
+
+        "memory_limit_v2": read_system_file(
+            "/sys/fs/cgroup/memory.max"
+        ),
+
+        "memory_limit_v1": read_system_file(
+            "/sys/fs/cgroup/memory/memory.limit_in_bytes"
+        ),
+
+        "system_ram_gb": round(
+            ram.total / 1024**3, 2
+        ),
+
+        "available_ram_gb": round(
+            ram.available / 1024**3, 2
+        ),
+
+        "process_ram_gb": round(
+            process.memory_info().rss / 1024**3, 2
+        ),
+
+        "torch_version": str(torch.__version__),
+        "torch_cuda_version": torch.version.cuda,
+        "cuda_available": torch.cuda.is_available(),
+
+        "generation_busy":
+            engine.generation_lock.locked()
+    }
+
+
+
 
 # ==========================================
 # START LOCAL SERVER
