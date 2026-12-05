@@ -1462,6 +1462,38 @@ def resources():
 
     ram = psutil.virtual_memory()
 
+     # Container CPU usage and throttling statistics
+    cpu_stat_raw = read_system_file(
+        "/sys/fs/cgroup/cpu.stat"
+    )
+
+    cpu_stats = {}
+
+    if cpu_stat_raw:
+        for line in cpu_stat_raw.splitlines():
+            parts = line.split()
+
+            if len(parts) == 2:
+                try:
+                    cpu_stats[parts[0]] = int(parts[1])
+                except ValueError:
+                    continue
+
+    # Actual container memory consumption
+    memory_current_raw = read_system_file(
+        "/sys/fs/cgroup/memory.current"
+    )
+
+    memory_current_bytes = None
+
+    if memory_current_raw:
+        try:
+            memory_current_bytes = int(
+                memory_current_raw
+            )
+        except ValueError:
+            pass
+
     return {
         "success": True,
         "device": engine.device,
@@ -1482,6 +1514,30 @@ def resources():
 
         "cpu_quota_v2": read_system_file(
             "/sys/fs/cgroup/cpu.max"
+        ),
+
+        "cpu_usage_usec":
+            cpu_stats.get("usage_usec"),
+
+        "cpu_user_usec":
+            cpu_stats.get("user_usec"),
+
+        "cpu_system_usec":
+            cpu_stats.get("system_usec"),
+
+        "cpu_nr_periods":
+            cpu_stats.get("nr_periods"),
+
+        "cpu_nr_throttled":
+            cpu_stats.get("nr_throttled"),
+
+        "cpu_throttled_usec":
+            cpu_stats.get("throttled_usec"),
+
+        "container_memory_used_gb": (
+            round(memory_current_bytes / 1024**3, 3)
+            if memory_current_bytes is not None
+            else None
         ),
 
         "cpu_quota_v1": read_system_file(
