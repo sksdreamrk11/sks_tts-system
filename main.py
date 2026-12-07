@@ -421,7 +421,8 @@ engine = DivineTTSEngine()
 # ========================================
 
 MAX_PENDING_GENERATIONS = 10
-MAX_BACKGROUND_GENERATIONS = 2
+# MAX_BACKGROUND_GENERATIONS = 2
+MAX_BACKGROUND_GENERATIONS = 1
 
 PRIORITY_ACTIVE = 0
 PRIORITY_SELECTED = 1
@@ -1174,7 +1175,7 @@ async def generate(
         )
 
 
-def generate(request: TTSRequest):
+# def generate(request: TTSRequest):
 
     text = engine.normalize_text(
         request.text
@@ -1367,6 +1368,18 @@ async def generate_async(request: TTSRequest):
                 if generation_priorities.get(key)
                 == PRIORITY_BACKGROUND
             )
+
+            # Admit full-book background work only when idle.
+            if (
+                priority == PRIORITY_BACKGROUND
+                and pending_generations
+            ):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Background generation limit reached",
+                    headers={"Retry-After": "10"},
+                )
+
 
             if (
                 priority == PRIORITY_BACKGROUND
@@ -1723,6 +1736,22 @@ def resources():
         except ValueError:
             pass
 
+
+    cache_path = config.CACHE_DIR.resolve
+
+    cache_files = [
+        file
+        for file in cache_path.glob("*.mp3")
+        if file.is_file()
+    ]
+
+    cache_size_bytes = sum(
+        file.stat().st_size
+        for file in cache_files
+    )
+
+    cache_disk = shutil.disk_usage(cache_path)
+
     return {
         "success": True,
         "device": engine.device,
@@ -1802,7 +1831,18 @@ def resources():
         "cuda_available": torch.cuda.is_available(),
 
         "generation_busy":
-            engine.generation_lock.locked()
+            engine.generation_lock.locked(),
+
+        "audio_cache": {
+            "path": str(cache_path),
+            "total_files": len(cache_files),
+            "size_mb": round(
+                cache_size_bytes / 1024**2, 2
+            ),
+            "disk_free_gb": round(
+                cache_disk.free / 1024**3, 2
+            ),
+        },
     }
 
 

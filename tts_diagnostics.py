@@ -107,6 +107,23 @@ def install_diagnostics(model, original_infer):
         )
     )
 
+    # Measure actual model sampling time
+    original_sample = model.ema_model.sample
+
+    model.ema_model.sample = timed_function(
+        "MODEL SAMPLING",
+        original_sample
+    )
+
+    # Measure actual vocoder decoding time
+
+    original_decode = model.vocoder.decode
+
+    model.vocoder.decode = timed_function(
+        "VOCODER DECODE",
+        original_decode
+    )
+
     log("Diagnostics installed successfully")
 
 

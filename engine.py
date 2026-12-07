@@ -17,6 +17,7 @@ from tts_diagnostics import (
 )
 
 from pathlib import Path
+from inference_optimizer import install_inference_optimizer
 
 import config
 
@@ -296,6 +297,10 @@ class DivineTTSEngine:
                 model,
                 original_infer_process
             )
+            # install_inference_optimizer(model)
+
+            if os.getenv("TTS_INFERENCE_OPTIMIZER", "false").lower() == "true":
+                install_inference_optimizer(model)
 
             self.model = model
 
