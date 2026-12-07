@@ -1737,7 +1737,7 @@ def resources():
             pass
 
 
-    cache_path = config.CACHE_DIR.resolve
+    cache_path = config.CACHE_DIR.resolve()
 
     cache_files = [
         file
@@ -1827,6 +1827,25 @@ def resources():
         ),
 
         "torch_version": str(torch.__version__),
+        "cpu_capability": torch.backends.cpu.get_cpu_capability(),
+
+        "mkldnn_available": torch.backends.mkldnn.is_available(),
+
+        "cpu_avx512_bf16": bool(
+            re.search(r"\bavx512_bf16\b", cpu_info or "")
+        ),
+
+        "cpu_avx512f": bool(
+            re.search(r"\bavx512f\b", cpu_info or "")
+        ),
+
+        "inference_optimizer_enabled": bool(
+            getattr(
+                getattr(engine.model, "ema_model", None),
+                "_sks_optimizer_installed",
+                False
+            )
+        ),
         "torch_cuda_version": torch.version.cuda,
         "cuda_available": torch.cuda.is_available(),
 
