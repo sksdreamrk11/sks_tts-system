@@ -1,4 +1,5 @@
 import functools
+import torch
 
 
 def install_inference_optimizer(model):
@@ -110,5 +111,52 @@ def install_inference_optimizer(model):
     print(
         "[TTS OPTIMIZER V2] "
         "Text + Rotary embedding reuse enabled",
+        flush=True
+    )
+
+
+def install_cpu_bf16_optimizer(model):
+
+    cfm = model.ema_model
+    transformer = cfm.transformer
+
+    if getattr(
+        cfm,
+        "_sks_bf16_installed",
+        False
+    ):
+        return
+
+    if not torch.backends.mkldnn.is_available():
+        raise RuntimeError(
+            "BF16 requires MKLDNN support"
+        )
+
+    original_forward = transformer.forward
+
+    @functools.wraps(original_forward)
+    def bf16_forward(*args, **kwargs):
+
+        with torch.autocast(
+            device_type="cpu",
+            dtype=torch.bfloat16,
+            enabled=True,
+            cache_enabled=True
+        ):
+
+            result = original_forward(
+                *args,
+                **kwargs
+            )
+
+        return result.float()
+
+    transformer.forward = bf16_forward
+
+    cfm._sks_bf16_installed = True
+
+    print(
+        "[TTS BF16] CPU transformer "
+        "autocast enabled",
         flush=True
     )

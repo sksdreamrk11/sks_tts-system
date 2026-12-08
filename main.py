@@ -1846,6 +1846,22 @@ def resources():
                 False
             )
         ),
+
+        "cpu_bf16_configured": config.CPU_BF16_ENABLED,
+
+        "cpu_bf16_enabled": bool(
+            getattr(
+                getattr(
+                    engine.model,
+                    "ema_model",
+                    None
+                ),
+                "_sks_bf16_installed",
+                False
+            )
+        ),
+
+        "cache_version": config.CACHE_VERSION,
         "torch_cuda_version": torch.version.cuda,
         "cuda_available": torch.cuda.is_available(),
 

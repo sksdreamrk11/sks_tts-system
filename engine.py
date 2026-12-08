@@ -17,7 +17,12 @@ from tts_diagnostics import (
 )
 
 from pathlib import Path
-from inference_optimizer import install_inference_optimizer
+# from inference_optimizer import install_inference_optimizer
+
+from inference_optimizer import (
+    install_inference_optimizer,
+    install_cpu_bf16_optimizer
+)
 
 import config
 
@@ -299,8 +304,17 @@ class DivineTTSEngine:
             )
             # install_inference_optimizer(model)
 
-            if os.getenv("TTS_INFERENCE_OPTIMIZER", "false").lower() == "true":
+            if os.getenv("TTS_INFERENCE_OPTIMIZER", "false").strip().lower() == "true":
                 install_inference_optimizer(model)
+
+            if config.CPU_BF16_ENABLED:
+                if self.device != "cpu":
+
+                    raise RuntimeError(
+                        "CPU BF16 require CPU device"
+                    )
+
+                install_cpu_bf16_optimizer(model)
 
             self.model = model
 

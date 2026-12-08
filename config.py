@@ -54,6 +54,12 @@ CPU_THREADS = int(
     os.getenv("TTS_CPU_THREADS", "4")
 )
 
+CPU_BF16_ENABLED = (
+    os.getenv("TTS_CPU_BF16", "false")
+    .strip()
+    .lower() == "true"
+)
+
 if DEVICE_MODE not in {"auto", "cpu", "cuda"}:
     raise ValueError("Invalid TTS_DEVICE")
 
@@ -79,6 +85,15 @@ if NFE_STEPS not in {6, 8, 10, 12}:
 CACHE_VERSION = (
     f"indicf5-v12-sentence-600-nfe{NFE_STEPS}-api-1"
 )
+
+if CPU_BF16_ENABLED:
+    CACHE_VERSION += " -cpu-bf16-exp1"
+    CACHE_DIR = BASE_DIR / "audio_cache_bf16"
+
+    CACHE_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
 MAX_CHUNK_BYTES = 600
 
