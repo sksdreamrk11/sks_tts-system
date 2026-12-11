@@ -292,10 +292,24 @@ def install_cpu_int8_optimizer(model):
     if next(transformer.parameters()).device.type != "cpu":
         raise RuntimeError("INT8 requires CPU inference")
 
-    if "fbgemm" not in torch.backends.quantized.supported_engines:
-        raise RuntimeError("FBGEMM is not supported")
+    # if "fbgemm" not in torch.backends.quantized.supported_engines:
+    #     raise RuntimeError("FBGEMM is not supported")
 
-    torch.backends.quantized.engine = "fbgemm"
+    # torch.backends.quantized.engine = "fbgemm"
+
+    backend = "x86"
+
+    if backend not in torch.backends.quantized.supported_engines:
+        raise RuntimeError(
+            f"INT8 backend {backend} is not supported"
+        )
+
+    torch.backends.quantized.engine = backend
+
+    print(
+        f"[TTS INT8] Quantization backend: {backend}",
+        flush=True
+    )
 
     blocks = transformer.transformer_blocks
 
