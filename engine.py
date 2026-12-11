@@ -17,14 +17,23 @@ from tts_diagnostics import (
 )
 
 from pathlib import Path
+import config
 # from inference_optimizer import install_inference_optimizer
 
-from inference_optimizer import (
-    install_inference_optimizer,
-    install_cpu_bf16_optimizer
-)
+# from inference_optimizer import (
+#     install_inference_optimizer,
+#     install_cpu_bf16_optimizer
+# )
 
-import config
+# import config
+
+# os.environ["OMP_NUM_THREADS"] = str(
+#     config.CPU_THREADS
+# )
+
+# os.environ["MKL_NUM_THREADS"] = str(
+#     config.CPU_THREADS
+# )
 
 os.environ["OMP_NUM_THREADS"] = str(
     config.CPU_THREADS
@@ -35,6 +44,14 @@ os.environ["MKL_NUM_THREADS"] = str(
 )
 
 import torch
+
+from inference_optimizer import (
+    install_inference_optimizer,
+    install_cpu_bf16_optimizer,
+    install_cpu_int8_optimizer
+)
+
+# import torch
 import numpy as np
 import soundfile as sf
 import psutil
@@ -315,6 +332,23 @@ class DivineTTSEngine:
                     )
 
                 install_cpu_bf16_optimizer(model)
+
+
+            if os.getenv(
+                "TTS_CPU_INT8", "false"
+            ).strip().lower() == "true":
+
+                if self.device != "cpu":
+                    raise RuntimeError(
+                        "INT8 requires CPU device"
+                    )
+
+                if config.CPU_BF16_ENABLED:
+                    raise RuntimeError(
+                        "INT8 and BF16 cannot be combined"
+                    )
+
+                install_cpu_int8_optimizer(model)
 
             self.model = model
 

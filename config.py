@@ -81,19 +81,30 @@ NFE_STEPS = int(
 if NFE_STEPS not in {6, 8, 10, 12}:
     raise ValueError("Invalid TTS_NFE_STEPS")
 
-
 CACHE_VERSION = (
     f"indicf5-v12-sentence-600-nfe{NFE_STEPS}-api-1"
 )
 
-if CPU_BF16_ENABLED:
+CPU_INT8_ENABLED = (
+    os.getenv("TTS_CPU_INT8", "false")
+    .strip()
+    .lower() == "true"
+)
+
+if CPU_INT8_ENABLED and CPU_BF16_ENABLED:
+    raise ValueError(
+        "INT8 and BF16 cannot be enabled together"
+    )
+
+if CPU_INT8_ENABLED:
+    CACHE_VERSION += "-int8-v4"
+    CACHE_DIR = BASE_DIR / "audio_cache_int8_v4"
+
+elif CPU_BF16_ENABLED:
     CACHE_VERSION += " -cpu-bf16-exp1"
     CACHE_DIR = BASE_DIR / "audio_cache_bf16"
 
-    CACHE_DIR.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_CHUNK_BYTES = 600
 
