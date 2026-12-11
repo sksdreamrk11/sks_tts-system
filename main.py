@@ -1831,6 +1831,24 @@ def resources():
 
         "mkldnn_available": torch.backends.mkldnn.is_available(),
 
+        "quantized_supported_engines": list(
+            torch.backends.quantized.supported_engines
+        ),
+
+        "quantized_current_engine": str(
+            torch.backends.quantized.engine
+        ),
+
+        "cpu_int8_configured": config.CPU_INT8_ENABLED,
+
+        "cpu_int8_enabled": bool(
+            getattr(
+                getattr(engine.model, "ema_model", None),
+                "_sks_int8_installed",
+                False
+            )
+        ),
+
         "cpu_avx512_bf16": bool(
             re.search(r"\bavx512_bf16\b", cpu_info or "")
         ),
