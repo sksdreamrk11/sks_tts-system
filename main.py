@@ -1676,6 +1676,50 @@ async def metrics():
 )
 def resources():
 
+    def test_int8_execution():
+        try:
+            import time
+
+            model = torch.nn.Sequential(
+                torch.nn.Linear(1024, 2048),
+                torch.nn.GELU(),
+                torch.nn.Linear(2048, 1024)
+            ).eval()
+
+            x = torch.randn(1, 128, 1024)
+
+            started = time.perf_counter()
+
+            quantized_model = torch.ao.quantization.quantize_dynamic(
+                model,
+                {torch.nn.Linear},
+                dtype=torch.qint8
+            )
+
+            with torch.inference_mode():
+                output = quantized_model(x)
+
+            return {
+                "success": True,
+                "backend": str(torch.backends.quantized.engine),
+                "elapsed_seconds": round(
+                    time.perf_counter() - started, 3
+                ),
+                "output_valid": bool(
+                    torch.isfinite(output).all().item()
+                )
+            }
+
+        except Exception as exc:
+            return {
+                "success": False,
+                "error_type": type(exc).__name__,
+                "error": str(exc)
+            }
+
+
+    
+
     def read_system_file(path):
         try:
             return Path(path).read_text(
@@ -1840,6 +1884,7 @@ def resources():
         ),
 
         "cpu_int8_configured": config.CPU_INT8_ENABLED,
+        "int8_execution_test": test_int8_execution(),
 
         "cpu_int8_enabled": bool(
             getattr(
