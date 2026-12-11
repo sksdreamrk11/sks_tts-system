@@ -362,6 +362,16 @@ from pathlib import Path
 
 import psutil
 
+import os
+import re
+import hmac
+import base64
+import hashlib
+import tempfile
+import subprocess
+
+
+
 
 
 from fastapi import Request
@@ -548,6 +558,32 @@ class TTSRequest(BaseModel):
         le=PRIORITY_BACKGROUND
     )
 
+
+
+class AudioCacheImportRequest(BaseModel):
+    text: str = Field(
+        min_length=1,
+        max_length=3000
+    )
+
+    voice: str
+
+    cache_key: str = Field(
+        min_length=64,
+        max_length=64
+    )
+
+    cache_version: str
+
+    audio_base64: str = Field(
+        min_length=1,
+        max_length=2800000
+    )
+
+    sha256: str = Field(
+        min_length=64,
+        max_length=64
+    )
 
 # ==========================================
 # HEALTH ENDPOINT
@@ -1522,6 +1558,239 @@ async def get_job_status(job_id: str):
             status_code=404,
             detail="Job unavailable or generation failed"
         )
+
+
+
+
+
+@app.post(
+    "/cache/import",
+    dependencies=[Depends(verify_api_token)]
+)
+def import_audio_cache(request: AudioCacheImportRequest):
+
+    if os.getenv("TTS_CACHE_IMPORT_ENABLED") != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="Cache import disabled"
+        )
+
+    if request.cache_version != config.CACHE_VERSION:
+        raise HTTPException(
+            status_code=409,
+            detail="Cache version mismatch"
+        )
+
+    if request.voice not in engine.voices:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid voice"
+        )
+
+    if not all(
+        re.fullmatch(r"[a-f0-9]{64}", value)
+        for value in (request.cache_key, request.sha256)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid hash"
+        )
+
+    text = engine.normalize_text(request.text)
+
+    if (
+        not text
+        or len(text.encode("utf-8")) > config.MAX_CHUNK_BYTES
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid speech chunk"
+        )
+
+    expected_key = engine.get_cache_key(
+        text,
+        request.voice
+    )
+
+    if not hmac.compare_digest(
+        expected_key,
+        request.cache_key
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Cache key mismatch"
+        )
+
+    try:
+        audio = base64.b64decode(
+            request.audio_base64,
+            validate=True
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid audio encoding"
+        )
+
+    if not audio or len(audio) > 2 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid audio size"
+        )
+
+    checksum = hashlib.sha256(audio).hexdigest()
+
+    if not hmac.compare_digest(
+        checksum,
+        request.sha256
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Checksum mismatch"
+        )
+
+    target = config.CACHE_DIR / f"{expected_key}.mp3"
+
+    temp_path = None
+
+    def validate_mp3(file_path):
+
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-select_streams", "a:0",
+                "-show_entries", "stream=codec_name",
+                "-of", "default=nw=1:nk=1",
+                str(file_path)
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15
+        )
+
+        if (
+            probe.returncode != 0
+            or probe.stdout.strip() != "mp3"
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid MP3"
+            )
+
+        decoded = subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-xerror",
+                "-i", str(file_path),
+                "-map", "0:a:0",
+                "-f", "null", "-"
+            ],
+            capture_output=True,
+            timeout=30
+        )
+
+        if decoded.returncode != 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Audio decoding failed"
+            )
+
+        duration = float(
+            subprocess.check_output(
+                [
+                    "ffprobe", "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=nw=1:nk=1",
+                    str(file_path)
+                ],
+                text=True,
+                timeout=15
+            ).strip()
+        )
+
+        if not math.isfinite(duration) or duration <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid duration"
+            )
+
+        return duration
+
+    try:
+
+        with tempfile.NamedTemporaryFile(
+            dir=config.CACHE_DIR,
+            suffix=".mp3",
+            delete=False
+        ) as temp:
+
+            temp_path = temp.name
+            temp.write(audio)
+
+        validate_mp3(temp_path)
+
+        # try:
+        #     os.link(temp_path, target)
+        #     imported = True
+
+        # except FileExistsError:
+        #     imported = False
+
+        # duration = validate_mp3(target)
+
+        if not engine.generation_lock.acquire(
+            blocking=False
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail="TTS engine busy. Retry cache import."
+            )
+
+        try:
+            try:
+                os.link(temp_path, target)
+                imported = True
+
+            except FileExistsError:
+                imported = False
+
+            duration = validate_mp3(target)
+
+            published_checksum = hashlib.sha256(
+                target.read_bytes()
+            ).hexdigest()
+
+        finally:
+            engine.generation_lock.release()
+
+        return {
+            "success": True,
+            "imported": imported,
+            "cache_key": expected_key,
+            "audio_file": target.name,
+            "cache_version": config.CACHE_VERSION,
+            "audio_seconds": round(duration, 3),
+            # "sha256": hashlib.sha256(
+            #     target.read_bytes()
+            # ).hexdigest()
+            "sha256": published_checksum
+        }
+
+    except (
+        OSError,
+        ValueError,
+        subprocess.SubprocessError
+    ):
+        raise HTTPException(
+            status_code=500,
+            detail="Cache import failed"
+        )
+
+    finally:
+
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
 
 
 # ==========================================
